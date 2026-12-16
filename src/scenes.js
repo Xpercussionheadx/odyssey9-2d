@@ -94,6 +94,42 @@ export class MenuScene extends Phaser.Scene {
       window.removeEventListener('keydown',this.menuKeyHandler);
       if(this.game.canvas)this.game.canvas.removeEventListener('pointerdown',this.canvasFocusHandler);
     });
+
+    // Door feedback patch: keep the physics aperture synchronized with the animated hatch.
+    const _shipInteract = ShipScene.prototype.interact;
+    ShipScene.prototype.interact = function () {
+        const door = this.nearby().door;
+        if (door?.animating) return;
+        _shipInteract.call(this);
+        if (!door) return;
+        const opening = door.open;
+        const sprite = door.obj;
+        const closedY = FLOOR - 53;
+        const openY = closedY - 106;
+        door.animating = true;
+        sprite.body.enable = false;
+        const targetY = opening ? openY : closedY;
+        this.prompt.setText(opening ? 'BULKHEAD SLIDING OPEN…' : 'BULKHEAD CLOSING…');
+        this.tweens.add({
+              targets: sprite, y: targetY, duration: 420, ease: 'Cubic.easeOut',
+              onComplete: () => {
+                      sprite.y = targetY;
+                      if (!opening) {
+                                sprite.body.updateFromGameObject();
+                                sprite.body.enable = true;
+                      }
+                      door.animating = false;
+                      this.prompt.setText(`[E] ${opening ? 'CLOSE' : 'OPEN'} ${door.label} BULKHEAD`);
+              }
+                  });
+      };
+    const _shipUpdate = ShipScene.prototype.update;
+    ShipScene.prototype.update = function (time, delta) {
+        _shipUpdate.call(this, time, delta);
+        const door = this.nearby().door;
+        if (door) this.prompt.setText(door.animating ? 'BULKHEAD IN MOTION…' : `[E] ${door.open ? 'CLOSE' : 'OPEN'} ${door.label} BULKHEAD`);
+      };
+    
     this.setMenuSelection(0);
   }
   setMenuSelection(index){
