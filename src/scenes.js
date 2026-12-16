@@ -57,16 +57,72 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(61,113,'THE JUPITER INCIDENT',{fontFamily:'monospace',fontSize:'14px',color:'#c4a77f',letterSpacing:4});
     this.add.text(62,144,'29 AUGUST 2011     //     BLACK BOX RECOVERY: 2016',{fontFamily:'monospace',fontSize:'9px',color:'#788387',letterSpacing:1});
     this.audio=new AudioManager();
-    const button=(label,y,fn,disabled=false)=>{const t=this.add.text(66,y,label,{fontFamily:'monospace',fontSize:'16px',color:disabled?'#586164':'#c9cbc2',letterSpacing:2}).setInteractive({useHandCursor:!disabled});if(!disabled){t.on('pointerover',()=>t.setColor('#e0b981'));t.on('pointerout',()=>t.setColor('#c9cbc2'));t.on('pointerdown',()=>{this.audio.start();this.audio.comms();fn();});}return t;};
-    button('▶  NEW GAME',216,()=>{SaveSystem.clear();this.scene.start('ShipScene',{restore:false});});
-    button('CONTINUE',252,()=>this.scene.start('ShipScene',{restore:true}),!SaveSystem.exists());
+    this.menuItems=[];this.menuIndex=0;
+    this.menuCursor=this.add.text(48,211,'▶',{fontFamily:'monospace',fontSize:'14px',color:'#d0ad7a'}).setDepth(22);
+    this.menuError=this.add.text(62,410,'',{fontFamily:'monospace',fontSize:'10px',color:'#ff9386',wordWrap:{width:480}}).setDepth(30).setVisible(false);
+    const button=(label,y,action,disabled=false)=>{
+      const row=this.add.rectangle(55,y-5,320,30,0xb18a62,0).setOrigin(0,0).setDepth(20);
+      const t=this.add.text(66,y,label,{fontFamily:'monospace',fontSize:'16px',color:disabled?'#586164':'#c9cbc2',letterSpacing:2}).setOrigin(0,0).setDepth(21);
+      const index=this.menuItems.length,item={label,y,action,disabled,text:t,row};this.menuItems.push(item);
+      if(!disabled){
+        t.setInteractive(new Phaser.Geom.Rectangle(-12,-5,320,30),Phaser.Geom.Rectangle.Contains);
+        t.input.useHandCursor=true;
+        t.on('pointerover',()=>this.setMenuSelection(index));
+        t.on('pointerdown',()=>{this.setMenuSelection(index);this.activateMenuItem(index);});
+      }
+      return item;
+    };
+    button('NEW GAME',216,()=>this.startShip(false));
+    button('CONTINUE',252,()=>this.startShip(true),!SaveSystem.exists());
     button('CHAPTER SELECT',288,()=>this.note('Chapter select is reserved for the completed campaign; this field test begins at the quarters.'));
     button('SETTINGS',324,()=>this.note('SUBTITLES: ON    TEXT SPEED: STANDARD\nAudio is synthesized after the first input.'));
     button('CREDITS',360,()=>this.note('A fan-lore adaptation prototype. Original procedural pixel-style artwork and synthesized ambience.'));
     this.add.text(62,466,'2011 / 72 HOURS TO JUPITER / FIVE MONTHS IN ORBIT',{fontFamily:'monospace',fontSize:'10px',color:'#768184',letterSpacing:1});
     this.add.text(62,486,'A RECORDED ACCOUNT. A MISSING CREW MEMBER.',{fontFamily:'monospace',fontSize:'9px',color:'#657174',letterSpacing:1});
-    this.add.text(62,514,'FIELD TEST 01     //     ARROWS OR A/D MOVE     SHIFT RUN     S/↓ CROUCH     E INTERACT',{fontFamily:'monospace',fontSize:'9px',color:'#7f8988'});
-    this.input.keyboard.on('keydown-ENTER',()=>{this.audio.start();SaveSystem.clear();this.scene.start('ShipScene',{restore:false});});
+    this.add.text(62,514,'↑ / ↓ SELECT     ENTER / E OPEN     //     FIELD TEST 01',{fontFamily:'monospace',fontSize:'9px',color:'#7f8988'});
+    this.menuKeyHandler=(event)=>{
+      if(!this.scene.isActive('MenuScene')||event.repeat)return;
+      const key=String(event.key||'').toLowerCase();
+      if(key==='arrowup'||key==='w'){event.preventDefault();this.setMenuSelection(this.menuIndex-1);}
+      else if(key==='arrowdown'||key==='s'){event.preventDefault();this.setMenuSelection(this.menuIndex+1);}
+      else if(key==='enter'||key==='e'){event.preventDefault();this.activateMenuItem(this.menuIndex);}
+    };
+    this.canvasFocusHandler=()=>{if(this.game.canvas){this.game.canvas.setAttribute('tabindex','0');this.game.canvas.focus({preventScroll:true});}};
+    if(this.game.canvas){this.game.canvas.setAttribute('tabindex','0');this.game.canvas.addEventListener('pointerdown',this.canvasFocusHandler);}
+    window.addEventListener('keydown',this.menuKeyHandler);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{
+      window.removeEventListener('keydown',this.menuKeyHandler);
+      if(this.game.canvas)this.game.canvas.removeEventListener('pointerdown',this.canvasFocusHandler);
+    });
+    this.setMenuSelection(0);
+  }
+  setMenuSelection(index){
+    if(!this.menuItems?.length)return;
+    const step=index>=0?1:-1;let next=Math.max(0,Math.min(this.menuItems.length-1,index));
+    while(this.menuItems[next]?.disabled){next+=step;if(next<0||next>=this.menuItems.length)return;}
+    this.menuIndex=next;
+    this.menuItems.forEach((item,i)=>{
+      const selected=i===next;
+      item.row.setFillStyle(selected?0xb18a62:0x000000,selected?.16:0);
+      item.text.setColor(item.disabled?'#586164':selected?'#e4c18c':'#c9cbc2');
+    });
+    this.menuCursor.setY(this.menuItems[next].y-5);
+  }
+  activateMenuItem(index){
+    const item=this.menuItems?.[index];if(!item||item.disabled)return;
+    this.audio.start();this.audio.comms();item.action();
+  }
+  startShip(restore=false){
+    try{
+      const key='ShipScene',target=this.game.scene.getScene(key);
+      if(!target||target.sys?.settings?.key!==key)throw new Error(`Configured scene key mismatch: expected ${key}; received ${target?.sys?.settings?.key||'missing'}`);
+      if(!restore)SaveSystem.clear();
+      console.info('[ODYSSEY 9] Starting scene',key,{restore});
+      this.scene.start(key,{restore});
+    }catch(error){
+      console.error('[ODYSSEY 9] Menu-to-ShipScene transition failed',error);
+      this.menuError.setText(`START FAILED: ${error?.message||error}`).setVisible(true);
+    }
   }
   note(text){const box=this.add.rectangle(W/2,H-68,W-100,74,0x081014,.97).setStrokeStyle(1,0x8b8a79);const t=this.add.text(70,H-98,text,{fontFamily:'monospace',fontSize:'13px',color:'#d1d3c8',wordWrap:{width:W-140}});this.time.delayedCall(2600,()=>{box.destroy();t.destroy();});}
 }
@@ -74,12 +130,13 @@ export class MenuScene extends Phaser.Scene {
 export class ShipScene extends Phaser.Scene {
   constructor(){super('ShipScene');}
   create(data={}){
+    console.info('[ODYSSEY 9] ShipScene.create entered');
     this.audio=new AudioManager();const saved=data.restore?SaveSystem.load():null;
     this.physics.world.setBounds(0,0,WORLD,H);this.cameras.main.setBounds(0,0,WORLD,H);
     this.add.rectangle(WORLD/2,H/2,WORLD,H,0x080d10).setDepth(-5);starfield(this);
     rooms.forEach((r,i)=>{const key='room_texture_'+i;makeRoomTexture(this,key,r.w,430,r.accent);this.add.image(r.x,70,key).setOrigin(0,0).setDepth(1);this.add.text(r.x+18,85,r.name,{fontFamily:'monospace',fontSize:'10px',color:'#b9a27f',letterSpacing:2}).setDepth(5);});
     roomDecor(this);
-    drawPlanet(this);this.add.rectangle(1794,150,340,245,0x03080b,.9).setDepth(2);const planet=this.add.image(1800,158,'jupiter_generated').setOrigin(0,0).setDisplaySize(328,230).setDepth(3);
+    drawPlanet(this);this.add.rectangle(1794,150,340,245,0x03080b,.9).setDepth(2);this.planet=this.add.image(1800,158,'jupiter_generated').setOrigin(0,0).setDisplaySize(328,230).setDepth(3);
     this.add.ellipse(1988,256,340,250).setDepth(4).setStrokeStyle(9,0x535e5d,.95);this.add.rectangle(1970,138,330,10,0x465152).setDepth(5);this.add.rectangle(1970,380,330,10,0x465152).setDepth(5);this.add.text(1873,390,'OBSERVATION / CALLISTO PASS',{fontFamily:'monospace',fontSize:'9px',color:'#c3a478',letterSpacing:1}).setDepth(6);
     // Structural bulkhead ribs and emergency strip; detailed but deliberately muted.
     const ribs=this.add.graphics().setDepth(6);for(let x=0;x<WORLD;x+=320){ribs.fillStyle(0x343f42,.9);ribs.fillRect(x,68,8,420);ribs.fillStyle(0x11181b);ribs.fillRect(x+8,68,2,420);ribs.fillStyle(0x8e7759,.65);ribs.fillRect(x+12,112,18,2);}
@@ -128,7 +185,7 @@ export class ShipScene extends Phaser.Scene {
     const near=this.nearby();if(near.door)this.prompt.setText(`[E] OPEN / CLOSE ${near.door.label} BULKHEAD`);else if(near.crew)this.prompt.setText(`[E] SPEAK WITH ${near.crew.name}`);else if(near.terminal)this.prompt.setText(`[E] READ ${near.terminal.name}`);else this.prompt.setText('ARROWS / A-D MOVE    SHIFT RUN    S / ↓ CROUCH    SPACE JUMP    ESC PAUSE');
     if(time%600<delta)this.save();
     // Quiet cloud drift keeps the observation viewport alive without a static planet plate.
-    planetCloudDrift(this,planet,time);
+    planetCloudDrift(this,this.planet,time);
   }
 }
 function planetCloudDrift(scene,planet,time){if(planet&&scene.sys.isActive())planet.x=1800+Math.sin(time/3500)*3;}
