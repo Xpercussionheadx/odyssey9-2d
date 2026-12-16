@@ -26,5 +26,26 @@ const config = {
 if (typeof Phaser === 'undefined') {
   document.querySelector('#game').innerHTML = '<p style="color:#ddd;padding:2rem;font:14px monospace">Phaser failed to load. Check your connection and refresh.</p>';
 } else {
-  new Phaser.Game(config);
+  const game = window.odyssey9Game = new Phaser.Game(config);
+  let fallbackPending = false;
+  const startFromShell = () => {
+    if (fallbackPending || !game.scene.isActive('MenuScene')) return;
+    fallbackPending = true;
+    window.setTimeout(() => {
+      if (game.scene.isActive('MenuScene')) game.scene.start('ShipScene', { restore: false });
+      fallbackPending = false;
+    }, 120);
+  };
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && game.scene.isActive('MenuScene')) {
+      event.preventDefault();
+      startFromShell();
+    }
+  });
+  document.querySelector('#game').addEventListener('pointerup', event => {
+    const rect = game.canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * 960 / rect.width;
+    const y = (event.clientY - rect.top) * 540 / rect.height;
+    if (x < 245 && y > 190 && y < 250) startFromShell();
+  });
 }
